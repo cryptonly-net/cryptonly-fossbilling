@@ -13,10 +13,12 @@ function cryptonly_fossbilling_load($libDir)
         return;
     }
 
+    require_once $libDir . '/compat.php';
     require_once $libDir . '/CreditPolicy.php';
     require_once $libDir . '/BillingGateway.php';
     require_once $libDir . '/SettlementApplier.php';
     require_once $libDir . '/FossBillingGateway.php';
+    require_once $libDir . '/LegacyFossBillingGateway.php';
 
     $billing = rtrim((string) $libDir, '/\\') . '/billing/bootstrap.php';
 

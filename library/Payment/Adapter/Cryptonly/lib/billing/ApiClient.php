@@ -43,14 +43,13 @@ class ApiClient
     }
 
     /**
-     * @param string      $accountId
      * @param string|null $orderId
      * @param string|null $invoiceId
      * @return array{ok:bool,data?:array,error?:string,status?:int}
      */
-    public function getInvoice($accountId, $orderId = null, $invoiceId = null)
+    public function getInvoice($orderId = null, $invoiceId = null)
     {
-        $query = array('accountId' => $accountId);
+        $query = array();
 
         if ($invoiceId) {
             $query['id'] = $invoiceId;
@@ -64,11 +63,39 @@ class ApiClient
     }
 
     /**
+     * Connection check. Requires the currencies.list scope.
+     *
+     * @return array{ok:bool,data?:array,error?:string,status?:int}
+     */
+    public function listCurrencies()
+    {
+        return $this->request('GET', '/currencies');
+    }
+
+    /**
      * @return array{ok:bool,data?:array,error?:string,status?:int}
      */
     public function listAccounts()
     {
         return $this->request('GET', '/accounts');
+    }
+
+    /**
+     * @return array{ok:bool,data?:array,error?:string,status?:int}
+     */
+    public function listFiatCurrencies()
+    {
+        return $this->request('GET', '/currencies/fiat');
+    }
+
+    /**
+     * Sandbox and production publish separate currency lists.
+     *
+     * @return string
+     */
+    public function fiatCacheScope()
+    {
+        return $this->baseUrl === self::API_SANDBOX ? 'sandbox' : 'live';
     }
 
     /**

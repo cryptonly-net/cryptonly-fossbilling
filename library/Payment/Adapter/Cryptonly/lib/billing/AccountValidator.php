@@ -5,39 +5,55 @@ namespace Cryptonly\Billing;
 class AccountValidator
 {
     /**
-     * @param string $apiKey
-     * @param string $accountId
-     * @param bool   $sandbox
-     * @param bool   $debugLog
+     * Confirms the API key can call the merchant API. The key selects the account.
+     *
+     * @param string         $apiKey
+     * @param bool           $sandbox
+     * @param bool           $debugLog
      * @param ApiClient|null $client
      * @return string|null
      */
-    public static function validate($apiKey, $accountId, $sandbox = false, $debugLog = false, $client = null)
+    public static function validate($apiKey, $sandbox = false, $debugLog = false, $client = null)
     {
         $apiKey = trim((string) $apiKey);
-        $accountId = trim((string) $accountId);
-
-        if ($apiKey === '' && $accountId === '') {
-            return null;
-        }
-
-        if ($apiKey !== '' && $accountId === '') {
-            return 'Account ID is required when an API key is configured.';
-        }
 
         if ($apiKey === '') {
-            return 'API Key is required when an Account ID is configured.';
-        }
-
-        if (!self::isUuid($accountId)) {
-            return 'Account ID must be a valid UUID.';
+            return null;
         }
 
         if ($client === null) {
             $client = new ApiClient($apiKey, $sandbox, null, $debugLog);
         }
 
-        return self::validateListAccountsResponse($client->listAccounts(), $accountId);
+        $response = $client->listCurrencies();
+
+        if (!$response['ok']) {
+            return self::mapApiError($response);
+        }
+
+        return null;
+    }
+
+    /**
+     * @param string $apiKey
+     * @param string $webhookSecret
+     * @return string|null
+     */
+    public static function validateWebhookSecret($apiKey, $webhookSecret)
+    {
+        $apiKey = trim((string) $apiKey);
+        $webhookSecret = trim((string) $webhookSecret);
+
+        if ($apiKey === '') {
+            return null;
+        }
+
+        if ($webhookSecret === '') {
+            return 'Webhook Signing Key is required so Cryptonly can confirm payments. '
+                . 'Copy it from the account Security settings in the Cryptonly admin.';
+        }
+
+        return null;
     }
 
     /**

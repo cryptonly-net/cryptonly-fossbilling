@@ -34,9 +34,8 @@ class Checkout
             return self::error('callback_https');
         }
 
-        $accountId = isset($input['accountId']) ? trim((string) $input['accountId']) : '';
         $prefix = isset($input['prefix']) ? (string) $input['prefix'] : '';
-        $defaultPrefix = isset($input['defaultPrefix']) ? (string) $input['defaultPrefix'] : 'FOSS';
+        $defaultPrefix = isset($input['defaultPrefix']) ? (string) $input['defaultPrefix'] : 'BLESTA';
         $invoiceIds = array();
 
         foreach ($invoiceAmounts as $row) {
@@ -66,8 +65,8 @@ class Checkout
             return self::error('past_due');
         }
 
-        $fetch = function ($orderId) use ($client, $accountId) {
-            return $client->getInvoice($accountId, $orderId);
+        $fetch = function ($orderId) use ($client) {
+            return $client->getInvoice($orderId);
         };
 
         $checkout = CheckoutResolver::resolve(
@@ -178,7 +177,6 @@ class Checkout
         );
 
         $payload = array(
-            'accountId' => $input['accountId'],
             'fiatCurrencyCode' => strtoupper((string) $input['currency']),
             'orderId' => $orderId,
             'number' => $orderId,

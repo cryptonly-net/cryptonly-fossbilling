@@ -138,17 +138,17 @@ $failures = 0;
             parent::__construct('test-key', true);
         }
 
-        public function listAccounts()
+        public function listCurrencies()
         {
             return array(
                 'ok' => true,
                 'data' => array(
-                    array('id' => ACCOUNT_ID),
+                    array('code' => 'USDT_TRC20'),
                 ),
             );
         }
 
-        public function getInvoice($accountId, $orderId = null, $invoiceId = null)
+        public function getInvoice($orderId = null, $invoiceId = null)
         {
             return array(
                 'ok' => false,
@@ -171,11 +171,22 @@ $failures = 0;
         }
     }
 
+    class RejectingCryptonlyApi extends FakeCryptonlyApi
+    {
+        public function listCurrencies()
+        {
+            return array(
+                'ok' => false,
+                'status' => 401,
+                'error' => 'unauthorized',
+            );
+        }
+    }
+
     function config()
     {
         return array(
             'api_key' => 'test-key',
-            'account_id' => ACCOUNT_ID,
             'webhook_secret' => SECRET,
             'test_mode' => true,
             'notify_url' => 'https://billing.example.com/ipn.php?gateway_id=3&invoice_id=12',
@@ -243,7 +254,6 @@ $failures = 0;
 
     try {
         new Payment_Adapter_Cryptonly(array(
-            'account_id' => ACCOUNT_ID,
             'webhook_secret' => SECRET,
         ));
     } catch (Payment_Exception $e) {
@@ -374,6 +384,51 @@ $failures = 0;
     }
 
     check(is_string($foreignError) && $mismatch->credits === array(), 'a webhook for another invoice adds no credit');
+
+    $runtime = array_merge(config(), array('gateway_id' => 3));
+    unset($runtime['api_key']);
+    $runtimeError = null;
+
+    try {
+        $unconfigured = new Payment_Adapter_Cryptonly($runtime, new FakeCryptonlyApi());
+        $unconfigured->setBilling($billing);
+        $runtimeHtml = $unconfigured->getHtml(null, 12, false);
+    } catch (Payment_Exception $e) {
+        $runtimeError = $e->getMessage();
+    }
+
+    check($runtimeError === null && strpos($runtimeHtml, 'not available') !== false, 'a broken setup shows a message instead of breaking the invoice page');
+
+    $unconfiguredWebhook = null;
+
+    try {
+        (new Payment_Adapter_Cryptonly($runtime, new FakeCryptonlyApi()))->authenticateJsonWebhook(signedWebhook('paid', 100));
+    } catch (Payment_Exception $e) {
+        $unconfiguredWebhook = $e->getMessage();
+    }
+
+    check(is_string($unconfiguredWebhook) && strpos($unconfiguredWebhook, 'API Key') !== false, 'a broken setup still rejects webhooks');
+
+    $rejectedKey = null;
+
+    try {
+        new Payment_Adapter_Cryptonly(config(), new RejectingCryptonlyApi());
+    } catch (Payment_Exception $e) {
+        $rejectedKey = $e->getMessage();
+    }
+
+    check($rejectedKey === 'Invalid Cryptonly API key.', 'saving settings with a rejected API key fails');
+
+    $listed = null;
+
+    try {
+        new Payment_Adapter_Cryptonly(array_merge(config(), array('gateway_id' => 3)), new RejectingCryptonlyApi());
+        $listed = true;
+    } catch (Payment_Exception $e) {
+        $listed = false;
+    }
+
+    check($listed === true, 'listing active gateways does not call the Cryptonly API');
 
 if ($failures > 0) {
     fwrite(STDERR, $failures . " failed\n");

@@ -12,6 +12,7 @@ use Cryptonly\Billing\WebhookVerifier;
 use Cryptonly\Fossbilling\BillingGateway;
 use Cryptonly\Fossbilling\CreditPolicy;
 use Cryptonly\Fossbilling\FossBillingGateway;
+use Cryptonly\Fossbilling\LegacyFossBillingGateway;
 use Cryptonly\Fossbilling\SettlementApplier;
 
 /**
@@ -37,20 +38,36 @@ class Payment_Adapter_Cryptonly implements FOSSBilling\InjectionAwareInterface, 
     /** @var BillingGateway|null */
     private $billing;
 
+    /** @var string|null Why the saved configuration cannot take payments. */
+    private $configError;
+
     /**
      * @param array<string,mixed> $config
      */
     public function __construct($config, ApiClient $apiClient = null)
     {
         $this->config = is_array($config) ? $config : array();
-        $this->requireCredentials();
         $this->apiClient = $apiClient !== null
             ? $apiClient
             : new ApiClient($this->apiKey(), $this->testMode());
 
+        // FOSSBilling builds every active adapter (with gateway_id) just to list
+        // payment options, so a bad configuration must not break those pages.
+        // Without gateway_id this is the settings check before a save.
+        if (isset($this->config['gateway_id'])) {
+            try {
+                $this->requireCredentials();
+            } catch (Payment_Exception $e) {
+                $this->configError = $e->getMessage();
+            }
+
+            return;
+        }
+
+        $this->requireCredentials();
+
         $error = AccountValidator::validate(
             $this->apiKey(),
-            $this->accountId(),
             $this->testMode(),
             false,
             $this->apiClient
@@ -101,12 +118,6 @@ class Payment_Adapter_Cryptonly implements FOSSBilling\InjectionAwareInterface, 
                         'secret' => true,
                     ),
                 ),
-                'account_id' => array(
-                    'text',
-                    array(
-                        'label' => 'Account ID',
-                    ),
-                ),
                 'webhook_secret' => array(
                     'text',
                     array(
@@ -137,6 +148,10 @@ class Payment_Adapter_Cryptonly implements FOSSBilling\InjectionAwareInterface, 
             return $this->message('Cryptonly does not charge renewals by itself. Pay the renewal invoice when it is issued.');
         }
 
+        if ($this->configError !== null) {
+            return $this->message('Cryptonly payments are not available right now. Please choose another payment method.');
+        }
+
         $invoice = $this->billing()->invoice((int) $invoice_id);
 
         if ($invoice['status'] !== 'unpaid') {
@@ -156,7 +171,6 @@ class Payment_Adapter_Cryptonly implements FOSSBilling\InjectionAwareInterface, 
 
         $buyer = $invoice['buyer'];
         $result = Checkout::start($this->apiClient, array(
-            'accountId' => $this->accountId(),
             'prefix' => $this->prefix(),
             'defaultPrefix' => self::DEFAULT_PREFIX,
             'amount' => $due,
@@ -185,6 +199,7 @@ class Payment_Adapter_Cryptonly implements FOSSBilling\InjectionAwareInterface, 
 
     public function authenticateJsonWebhook(array $data): void
     {
+        $this->assertConfigured();
         $verified = $this->verify($data);
 
         if (!$verified['ok']) {
@@ -200,6 +215,7 @@ class Payment_Adapter_Cryptonly implements FOSSBilling\InjectionAwareInterface, 
      */
     public function processTransaction($api_admin, $id, $data, $gateway_id)
     {
+        $this->assertConfigured();
         $payload = is_array($data) ? $data : array();
         $verified = $this->verify($payload);
 
@@ -214,6 +230,13 @@ class Payment_Adapter_Cryptonly implements FOSSBilling\InjectionAwareInterface, 
         (new SettlementApplier($this->billing()))->apply($cryptonlyInvoice, $boundInvoiceId, (int) $id);
     }
 
+    private function assertConfigured()
+    {
+        if ($this->configError !== null) {
+            throw new Payment_Exception($this->configError);
+        }
+    }
+
     private function requireCredentials()
     {
         $missing = array();
@@ -222,20 +245,12 @@ class Payment_Adapter_Cryptonly implements FOSSBilling\InjectionAwareInterface, 
             $missing[] = 'API Key';
         }
 
-        if ($this->accountId() === '') {
-            $missing[] = 'Account ID';
-        }
-
         if ($this->webhookSecret() === '') {
             $missing[] = 'Webhook Signing Key';
         }
 
         if ($missing !== array()) {
             throw new Payment_Exception('Cryptonly is not fully configured. Missing: ' . implode(', ', $missing) . '.');
-        }
-
-        if (!AccountValidator::isUuid($this->accountId())) {
-            throw new Payment_Exception('Account ID must be a valid UUID.');
         }
 
         $prefixError = OrderId::validatePrefix($this->configValue('order_id_prefix'));
@@ -301,7 +316,9 @@ class Payment_Adapter_Cryptonly implements FOSSBilling\InjectionAwareInterface, 
             throw new Payment_Exception('Cryptonly is not connected to FOSSBilling.');
         }
 
-        $this->billing = new FossBillingGateway($this->di);
+        $this->billing = class_exists(\Box\Mod\Invoice\Entity\Invoice::class)
+            ? new FossBillingGateway($this->di)
+            : new LegacyFossBillingGateway($this->di);
 
         return $this->billing;
     }
@@ -381,11 +398,6 @@ class Payment_Adapter_Cryptonly implements FOSSBilling\InjectionAwareInterface, 
     private function apiKey()
     {
         return trim($this->configValue('api_key'));
-    }
-
-    private function accountId()
-    {
-        return trim($this->configValue('account_id'));
     }
 
     private function webhookSecret()

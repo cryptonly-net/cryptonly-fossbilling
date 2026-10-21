@@ -3,68 +3,45 @@
 <div align="center">
 
 # Cryptonly for FOSSBilling
-[Website](https://cryptonly.net) · [Documentation](https://cryptonly.net/docs/integration/cms-plugins/fossbilling) · [Contact](https://cryptonly.net/contact)
+[Website](https://cryptonly.net) · [Documentation](https://docs.cryptonly.net/integration/plugins/fossbilling/) · [Contact](https://cryptonly.net/contact)
 </div>
 
-Accept cryptocurrency payments in FOSSBilling with Cryptonly. Customers pay on a hosted checkout page. FOSSBilling marks the invoice paid only after Cryptonly confirms the transfer with a signed webhook.
+Accept crypto payments on FOSSBilling invoices. Customers pay on Cryptonly's hosted checkout, and FOSSBilling marks the invoice paid only after a signed webhook confirms the transfer.
 
-Your prices stay in the invoice currency. At checkout, Cryptonly converts the amount still due to the cryptocurrency the customer selects, using the live rate. Bitcoin, Ethereum, USDT, USDC, and the other assets enabled on your Cryptonly account are available without a plugin update.
+Invoices keep their own currency. When the customer picks a coin, Cryptonly converts the amount due at the live rate. Bitcoin, Ethereum, USDT, USDC and any other asset enabled on your account work without a plugin update.
 
-## Features
-
-- Hosted checkout page
-- No verification required to start
-- Fiat pricing. The invoice stays in its currency. The crypto amount is calculated at checkout
-- Partials. A short payment is added as account credit and the invoice stays unpaid. The next checkout charges what is still due
-- Sandbox. Test mode uses the Cryptonly sandbox API with testnet chains
-- Fees. 0.5% per transaction. No setup fee and no monthly platform fee
+Cryptonly charges 0.5% per transaction, with no setup or monthly fees, and you can start without account verification.
 
 ## Requirements
 
-- FOSSBilling 0.7 or newer
-- A public HTTPS FOSSBilling URL. Cryptonly does not follow redirects
-- A [Cryptonly merchant account](https://cryptonly.net)
-- An API key with `accounts.list`, `invoices.create`, and `invoices.list` scopes
-- The Account ID and webhook signing key from Cryptonly admin
+- FOSSBilling 0.8 or newer. Tested with 0.8.8 and the current development branch.
+- A public HTTPS address for your FOSSBilling site. Cryptonly does not follow redirects.
+- A [Cryptonly account](https://cryptonly.net) with an API key that has the `currencies.list`, `invoices.create` and `invoices.list` scopes. The key decides which account receives the payments.
+- The webhook signing key from the same account's **Security** settings.
 
 ## Install
 
-1. Download the Cryptonly FOSSBilling adapter zip.
-2. Extract it in the FOSSBilling root, so this file exists:
+1. Extract the release zip in the FOSSBilling root, so that `library/Payment/Adapter/Cryptonly/Cryptonly.php` exists.
+2. In the admin area, open **System → Payment Gateways → New Payment Gateway** and install Cryptonly.
+3. Enter the API key and the webhook signing key. To keep a saved key, leave its field blank when you save again.
+4. Turn on **Enabled**. Turn on **Enable Test Mode** only with sandbox credentials, and leave it off with production ones.
 
-   `library/Payment/Adapter/Cryptonly/Cryptonly.php`
+You don't set a webhook URL in the Cryptonly dashboard. The plugin sends it with every invoice.
 
-3. Open **System → Payment gateways → New payment gateway** and install Cryptonly.
-4. Enter the API key, Account ID, and webhook signing key. Leave a secret blank on a later save to keep the stored value.
-5. Enable the gateway. Turn on **Test mode** only when the credentials are from the Cryptonly sandbox. Use sandbox credentials with test mode, and production credentials with test mode off.
+## How payments are recorded
 
-The adapter sends the webhook URL with each invoice, so you do not paste it into the Cryptonly dashboard.
+Cryptonly payments arrive as account credit, and the invoice is paid from that credit.
 
-## Payment behavior
+- **Paid or overpaid:** the amount still due is credited and the invoice is paid. An overpayment is not kept as extra credit.
+- **Partially paid:** the amount received is credited and the invoice stays unpaid. The next checkout charges only what is left, under a new order ID (`FOSS-12`, then `FOSS-12-2`).
+- **Expired, cancelled, failed, created or processing:** nothing is credited. A `paid` webhook that arrives later still counts.
+- **Suspended:** nothing is credited.
 
-- Checkout creates a fiat Cryptonly invoice for the amount still due after account credit, and the customer pays on the hosted page.
-- `paid` and `overpaid` add the amount still due as account credit, then pay the invoice from that credit. An overpay is not stored as extra credit.
-- `partially_paid` adds `settlement.amountPaid` as account credit and leaves the invoice unpaid. The next checkout starts a new Cryptonly invoice for what is still due (`FOSS-12`, then `FOSS-12-2`).
-- `expired`, `cancelled`, `failed`, `created`, and `processing` do not add credit. A later `paid` still can.
-- `suspended` does not add credit.
-- The browser return from the hosted page does not mark the invoice paid.
-
-Subscriptions are off. A renewal invoice is paid with a new checkout.
+Coming back from the hosted page does not mark an invoice paid; only the webhook does. Recurring payments aren't supported, so each renewal invoice is paid through a new checkout.
 
 ## Support
 
-A [Cryptonly merchant account](https://cryptonly.net) is required.
-
 Questions? [Contact our team](https://cryptonly.net/contact/) or write to [support@cryptonly.net](mailto:support@cryptonly.net).
-
-## Development
-
-```bash
-php scripts/smoke-contract.php
-bash scripts/build-release.sh
-```
-
-The release zip is written to `dist/`. That directory is not part of the source tree.
 
 ## License
 
