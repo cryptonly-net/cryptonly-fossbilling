@@ -126,24 +126,28 @@ class WebhookVerifier
     }
 
     /**
+     * Fiat value of a partial payment: the share of crypto received times the invoice amount,
+     * at the rate locked on the invoice, rounded down to the cent and never above the amount.
+     *
+     * settlement.amountPaid is in crypto units (cryptoCurrencyCode), so it is not used here.
+     *
      * @param array $invoice
-     * @return float|null
+     * @return float|null Null when the invoice carries no usable amounts.
      */
     public static function resolvePartialPaymentAmount(array $invoice)
     {
-        if (!empty($invoice['settlement']['amountPaid']) && is_numeric($invoice['settlement']['amountPaid'])) {
-            return (float) $invoice['settlement']['amountPaid'];
+        $expected = isset($invoice['cryptoAmountExpected']) && is_numeric($invoice['cryptoAmountExpected']) ? (float) $invoice['cryptoAmountExpected'] : 0.0;
+        $received = isset($invoice['cryptoAmountReceived']) && is_numeric($invoice['cryptoAmountReceived']) ? (float) $invoice['cryptoAmountReceived'] : 0.0;
+        $total = isset($invoice['amount']) && is_numeric($invoice['amount']) ? (float) $invoice['amount'] : 0.0;
+
+        if ($expected <= 0 || $received <= 0 || $total <= 0) {
+            return null;
         }
 
-        $expected = isset($invoice['cryptoAmountExpected']) ? (float) $invoice['cryptoAmountExpected'] : 0.0;
-        $received = isset($invoice['cryptoAmountReceived']) ? (float) $invoice['cryptoAmountReceived'] : 0.0;
-        $total = isset($invoice['amount']) ? (float) $invoice['amount'] : 0.0;
+        // round() first so 0.29 * 100 = 28.999… does not floor to 28.
+        $cents = floor(round($received / $expected * $total * 100, 6));
 
-        if ($expected > 0 && $received > 0 && $total > 0) {
-            return round(($received / $expected) * $total, 2);
-        }
-
-        return null;
+        return min($total, $cents / 100);
     }
 
     /**

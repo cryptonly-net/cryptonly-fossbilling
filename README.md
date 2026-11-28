@@ -21,7 +21,7 @@ Cryptonly charges 0.5% per transaction, with no setup or monthly fees, and you c
 
 ## Install
 
-1. Extract the release zip in the FOSSBilling root, so that `library/Payment/Adapter/Cryptonly/Cryptonly.php` exists.
+1. Extract the release zip in the FOSSBilling root, so that `library/Payment/Adapter/Cryptonly/Cryptonly.php` exists. The `manifest.json` at the top of the zip is metadata for the FOSSBilling extension directory; you can delete it after extracting.
 2. In the admin area, open **System → Payment Gateways → New Payment Gateway** and install Cryptonly.
 3. Enter the API key and the webhook signing key. To keep a saved key, leave its field blank when you save again.
 4. Turn on **Enabled**. Turn on **Enable Test Mode** only with sandbox credentials, and leave it off with production ones.
@@ -33,7 +33,7 @@ You don't set a webhook URL in the Cryptonly dashboard. The plugin sends it with
 Cryptonly payments arrive as account credit, and the invoice is paid from that credit.
 
 - **Paid or overpaid:** the amount still due is credited and the invoice is paid. An overpayment is not kept as extra credit.
-- **Partially paid:** the amount received is credited and the invoice stays unpaid. The next checkout charges only what is left, under a new order ID (`FOSS-12`, then `FOSS-12-2`).
+- **Partially paid:** the fiat value received (share of crypto received × invoice amount, rounded down to the cent) is credited and the invoice stays unpaid. The next checkout charges only what is left, under a new order ID (`FOSS-12`, then `FOSS-12-2`).
 - **Expired, cancelled, failed, created or processing:** nothing is credited. A `paid` webhook that arrives later still counts.
 - **Suspended:** nothing is credited.
 
