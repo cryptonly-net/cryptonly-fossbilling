@@ -1,0 +1,18 @@
+{
+  "manifest_version": 1,
+  "type": "payment-gateway",
+  "id": "cryptonly-crypto-payment-gateway",
+  "name": "Cryptonly - Crypto Payment Gateway",
+  "version": "1.0.3",
+  "description": "Let your clients pay FOSSBilling invoices in Bitcoin, USDT, USDC and other cryptocurrencies. They pay on Cryptonly's hosted checkout, and the invoice is marked paid automatically once the payment is confirmed on-chain.",
+  "author": {
+    "name": "Cryptonly Ltd",
+    "url": "https://cryptonly.net"
+  },
+  "license": "MIT",
+  "homepage_url": "https://cryptonly.net",
+  "requires": {
+    "fossbilling": ">=0.8.0",
+    "php": ">=7.4"
+  }
+}

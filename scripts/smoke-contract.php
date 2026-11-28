@@ -289,15 +289,21 @@ $failures = 0;
     $partialAdapter = adapter(new FakeCryptonlyApi(), $partial);
     $partialAdapter->processTransaction(null, 4, signedWebhook('partially_paid', 100, array(
         'txHash' => '0xabc',
-        'settlement' => array('amountPaid' => 40),
+        // TRX-like: 160 of 400 crypto expected on a 100 invoice is worth 40; amountPaid is crypto units.
+        'cryptoAmountExpected' => 400,
+        'cryptoAmountReceived' => 160,
+        'settlement' => array('amountPaid' => 160),
     )), 3);
-    check(count($partial->credits) === 1 && $partial->credits[0]['amount'] === 40.0, 'partial credits the settled amount');
+    check(count($partial->credits) === 1 && $partial->credits[0]['amount'] === 40.0, 'partial credits the fiat share of crypto received');
     check($partial->payCalls === 0 && $partial->invoice['status'] === 'unpaid', 'partial leaves the invoice unpaid');
     check($partial->transaction['status'] === 'processed', 'partial webhook is marked processed');
 
     $partialAdapter->processTransaction(null, 4, signedWebhook('partially_paid', 100, array(
         'txHash' => '0xabc',
-        'settlement' => array('amountPaid' => 40),
+        // TRX-like: 160 of 400 crypto expected on a 100 invoice is worth 40; amountPaid is crypto units.
+        'cryptoAmountExpected' => 400,
+        'cryptoAmountReceived' => 160,
+        'settlement' => array('amountPaid' => 160),
     )), 3);
     check(count($partial->credits) === 1, 'replaying a processed partial does not credit again');
 
@@ -343,7 +349,10 @@ $failures = 0;
     );
     adapter(new FakeCryptonlyApi(), $partialRetry)->processTransaction(null, 11, signedWebhook('partially_paid', 100, array(
         'txHash' => '0xabc',
-        'settlement' => array('amountPaid' => 40),
+        // TRX-like: 160 of 400 crypto expected on a 100 invoice is worth 40; amountPaid is crypto units.
+        'cryptoAmountExpected' => 400,
+        'cryptoAmountReceived' => 160,
+        'settlement' => array('amountPaid' => 160),
     )), 3);
     check($partialRetry->credits === array() && $partialRetry->invoice['status'] === 'unpaid', 'a credited partial retry does not credit the same settlement again');
     check($partialRetry->transaction['status'] === 'processed', 'a credited partial retry is marked processed');
