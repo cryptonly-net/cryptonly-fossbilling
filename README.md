@@ -39,6 +39,10 @@ Cryptonly payments arrive as account credit, and the invoice is paid from that c
 
 Coming back from the hosted page does not mark an invoice paid; only the webhook does. Recurring payments aren't supported, so each renewal invoice is paid through a new checkout.
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
+
 ## Support
 
 Questions? [Contact our team](https://cryptonly.net/contact/) or write to [support@cryptonly.net](mailto:support@cryptonly.net).
