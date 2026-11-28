@@ -21,7 +21,7 @@ Cryptonly charges 0.5% per transaction, with no setup or monthly fees, and you c
 
 ## Install
 
-1. Extract the release zip in the FOSSBilling root, so that `library/Payment/Adapter/Cryptonly/Cryptonly.php` exists. The `manifest.json` at the top of the zip is metadata for the FOSSBilling extension directory; you can delete it after extracting.
+1. Extract the release zip in the FOSSBilling root, so that `library/Payment/Adapter/Cryptonly/Cryptonly.php` exists. The `manifest.json` and `icon.png` at the top of the zip are for the FOSSBilling extension directory; you can delete them after extracting.
 2. In the admin area, open **System → Payment Gateways → New Payment Gateway** and install Cryptonly.
 3. Enter the API key and the webhook signing key. To keep a saved key, leave its field blank when you save again.
 4. Turn on **Enabled**. Turn on **Enable Test Mode** only with sandbox credentials, and leave it off with production ones.
