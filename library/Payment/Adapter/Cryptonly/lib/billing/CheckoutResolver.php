@@ -9,9 +9,10 @@ class CheckoutResolver
     /**
      * @param callable $orderIdForAttempt function(int $attempt): string|null
      * @param callable $fetchByOrderId    function(string $orderId): array
+     * @param float|null $amountDue       What the billing panel says is due now; null skips the amount checks.
      * @return array{action:string,orderId?:string,invoice?:array,message?:string}
      */
-    public static function resolve(callable $orderIdForAttempt, callable $fetchByOrderId)
+    public static function resolve(callable $orderIdForAttempt, callable $fetchByOrderId, $amountDue = null)
     {
         for ($attempt = 1; $attempt <= self::MAX_ATTEMPTS; $attempt++) {
             $orderId = $orderIdForAttempt($attempt);
@@ -27,6 +28,15 @@ class CheckoutResolver
 
             if (!empty($response['ok']) && !empty($response['data']) && is_array($response['data'])) {
                 $status = isset($response['data']['status']) ? (string) $response['data']['status'] : '';
+                $amount = isset($response['data']['amount']) && is_numeric($response['data']['amount'])
+                    ? (float) $response['data']['amount']
+                    : null;
+                $known = $amountDue !== null && $amount !== null;
+
+                // Nothing paid yet, but the amount due changed (a late fee, say): open a new invoice.
+                if ($known && $status === 'created' && abs($amount - (float) $amountDue) > 0.0001) {
+                    continue;
+                }
 
                 if (WebhookVerifier::invoiceAllowsPayment($status)) {
                     return array(
@@ -36,7 +46,9 @@ class CheckoutResolver
                     );
                 }
 
-                if (WebhookVerifier::isCheckoutFinalized($status)) {
+                // Paid more than is due now: that payment is already on the billing invoice
+                // and only a later addition is left. Otherwise its webhook may be pending.
+                if (WebhookVerifier::isCheckoutFinalized($status) && !($known && $amount > (float) $amountDue + 0.0001)) {
                     return array(
                         'action' => 'blocked',
                         'message' => WebhookVerifier::checkoutFinalizedMessage(),

@@ -101,6 +101,7 @@ $failures = 0;
             }
 
             $this->invoice['status'] = 'paid';
+            $this->balance = round($this->balance - (float) $this->invoice['total'], 2);
 
             return true;
         }
@@ -246,8 +247,11 @@ $failures = 0;
 
     check(CreditPolicy::amountStillDue(100, 40) === 60.0, 'amount still due subtracts credit');
     check(CreditPolicy::amountStillDue(100, 100) === 0.0, 'covered balance has nothing due');
-    check(CreditPolicy::effect(array('action' => 'approved', 'amount' => 40, 'reason' => 'partially_paid'))['pay_invoice'] === false, 'partial does not pay the invoice');
-    check(CreditPolicy::effect(array('action' => 'approved', 'amount' => 100, 'reason' => 'paid'))['pay_invoice'] === true, 'paid pays the invoice');
+    check(CreditPolicy::effect(array('action' => 'approved', 'amount' => 40, 'reason' => 'partially_paid', 'settles' => false))['pay_invoice'] === false, 'partial does not pay the invoice');
+    check(CreditPolicy::effect(array('action' => 'approved', 'amount' => 100, 'reason' => 'paid', 'settles' => true))['pay_invoice'] === true, 'paid pays the invoice');
+    check(CreditPolicy::effect(array('action' => 'approved', 'amount' => 50, 'reason' => 'partially_paid', 'settles' => true))['pay_invoice'] === true, 'a partial that covers what is due pays the invoice');
+    $shortEffect = CreditPolicy::effect(array('action' => 'approved', 'amount' => 90, 'reason' => 'paid_short', 'settles' => false));
+    check($shortEffect['credit'] === 90.0 && $shortEffect['pay_invoice'] === false, 'a short full payment (invoice grew after checkout) credits and leaves the invoice open');
     check(CreditPolicy::effect(array('action' => 'ignore', 'reason' => 'expired'))['credit'] === 0.0, 'ignored status credits nothing');
 
     $missing = null;
@@ -292,7 +296,7 @@ $failures = 0;
         // TRX-like: 160 of 400 crypto expected on a 100 invoice is worth 40; amountPaid is crypto units.
         'cryptoAmountExpected' => 400,
         'cryptoAmountReceived' => 160,
-        'settlement' => array('amountPaid' => 160),
+        'settlement' => array('amountPaid' => 160, 'commissionAmount' => 1.6, 'netAmount' => 158.4),
     )), 3);
     check(count($partial->credits) === 1 && $partial->credits[0]['amount'] === 40.0, 'partial credits the fiat share of crypto received');
     check($partial->payCalls === 0 && $partial->invoice['status'] === 'unpaid', 'partial leaves the invoice unpaid');
@@ -303,7 +307,7 @@ $failures = 0;
         // TRX-like: 160 of 400 crypto expected on a 100 invoice is worth 40; amountPaid is crypto units.
         'cryptoAmountExpected' => 400,
         'cryptoAmountReceived' => 160,
-        'settlement' => array('amountPaid' => 160),
+        'settlement' => array('amountPaid' => 160, 'commissionAmount' => 1.6, 'netAmount' => 158.4),
     )), 3);
     check(count($partial->credits) === 1, 'replaying a processed partial does not credit again');
 
@@ -318,11 +322,45 @@ $failures = 0;
 
     $over = new MemoryBilling();
     $over->invoice = invoiceRow(100);
-    adapter(new FakeCryptonlyApi(), $over)->processTransaction(null, 6, signedWebhook('overpaid', 130, array(
+    adapter(new FakeCryptonlyApi(), $over)->processTransaction(null, 6, signedWebhook('overpaid', 100, array(
         'id' => 'c-3',
+        'cryptoAmountExpected' => 100,
+        'cryptoAmountReceived' => 130,
+        'settlement' => array('amountPaid' => 130, 'commissionAmount' => 1.3, 'netAmount' => 128.7),
     )), 3);
-    check(count($over->credits) === 1 && $over->credits[0]['amount'] === 100.0, 'overpay credits the amount still due, not the surplus');
-    check($over->invoice['status'] === 'paid', 'overpay marks the invoice paid');
+    check(count($over->credits) === 1 && $over->credits[0]['amount'] === 100.0, 'overpay credits the amount asked, not the crypto sent beyond it');
+    check($over->invoice['status'] === 'paid' && $over->balance === 0.0, 'overpay marks the invoice paid');
+
+    // The client's credit grew after checkout: the amount asked is still credited in full.
+    $lowered = new MemoryBilling();
+    $lowered->invoice = invoiceRow(100);
+    $lowered->balance = 40;
+    adapter(new FakeCryptonlyApi(), $lowered)->processTransaction(null, 9, signedWebhook('paid', 100, array(
+        'id' => 'c-6',
+    )), 3);
+    check(count($lowered->credits) === 1 && $lowered->credits[0]['amount'] === 100.0, 'a lowered balance still credits the amount asked');
+    check($lowered->invoice['status'] === 'paid' && $lowered->balance === 40.0, 'the invoice is paid and the rest stays as credit');
+
+    // Credit covered the whole invoice meanwhile: the payment is not dropped.
+    $covered = new MemoryBilling();
+    $covered->invoice = invoiceRow(100);
+    $covered->balance = 100;
+    adapter(new FakeCryptonlyApi(), $covered)->processTransaction(null, 10, signedWebhook('paid', 100, array(
+        'id' => 'c-7',
+    )), 3);
+    check(count($covered->credits) === 1 && $covered->invoice['status'] === 'paid' && $covered->balance === 100.0, 'a payment on an invoice credit already covers becomes credit');
+
+    // A partial worth more than is still due pays the invoice; the rest stays as credit.
+    $partialCovers = new MemoryBilling();
+    $partialCovers->invoice = invoiceRow(100);
+    $partialCovers->balance = 70;
+    adapter(new FakeCryptonlyApi(), $partialCovers)->processTransaction(null, 12, signedWebhook('partially_paid', 100, array(
+        'txHash' => '0xdef',
+        'cryptoAmountExpected' => 400,
+        'cryptoAmountReceived' => 160,
+        'settlement' => array('amountPaid' => 160, 'commissionAmount' => 1.6, 'netAmount' => 158.4),
+    )), 3);
+    check($partialCovers->credits[0]['amount'] === 40.0 && $partialCovers->invoice['status'] === 'paid' && $partialCovers->balance === 10.0, 'a partial that covers what is due pays the invoice');
 
     $again = new MemoryBilling();
     $again->invoice = invoiceRow(100);
@@ -352,7 +390,7 @@ $failures = 0;
         // TRX-like: 160 of 400 crypto expected on a 100 invoice is worth 40; amountPaid is crypto units.
         'cryptoAmountExpected' => 400,
         'cryptoAmountReceived' => 160,
-        'settlement' => array('amountPaid' => 160),
+        'settlement' => array('amountPaid' => 160, 'commissionAmount' => 1.6, 'netAmount' => 158.4),
     )), 3);
     check($partialRetry->credits === array() && $partialRetry->invoice['status'] === 'unpaid', 'a credited partial retry does not credit the same settlement again');
     check($partialRetry->transaction['status'] === 'processed', 'a credited partial retry is marked processed');

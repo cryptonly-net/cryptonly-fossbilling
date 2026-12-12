@@ -8,8 +8,10 @@ use Cryptonly\Billing\PaymentDecision;
 /**
  * Applies one verified Cryptonly invoice to a FOSSBilling invoice.
  *
- * A partial payment is client credit. paid and overpaid credit only the amount
- * still due, then pay the invoice from that credit. The overpay surplus is not stored.
+ * The payment's value becomes client credit, and the invoice is paid from credit
+ * once nothing stays due. A full payment counts at the amount asked, so if the
+ * client's credit already covered part of the invoice, the rest stays as credit.
+ * Crypto sent beyond the amount asked is not stored.
  */
 class SettlementApplier
 {
@@ -66,13 +68,6 @@ class SettlementApplier
 
         $balance = $this->billing->balance((int) $invoice['client_id']);
         $stillDue = CreditPolicy::amountStillDue($invoice['total'], $balance);
-
-        if ($stillDue <= 0) {
-            $this->payOrFail($invoiceId, 'Account credit covers this invoice, but it could not be marked paid.');
-            $this->finish($transactionId, 'paid_from_credit', 0.0, $invoice['currency'], null);
-
-            return;
-        }
 
         $decision = PaymentDecision::decide(
             $cryptonlyInvoice,
