@@ -10,7 +10,7 @@ Accept crypto payments on FOSSBilling invoices. Customers pay on Cryptonly's hos
 
 Invoices keep their own currency. When the customer picks a coin, Cryptonly converts the amount due at the live rate. Bitcoin, Ethereum, USDT, USDC and any other asset enabled on your account work without a plugin update.
 
-Cryptonly charges 0.5% per transaction, with no setup or monthly fees, and you can start without account verification.
+Cryptonly charges 0.5% per transaction (1.3% for high-risk businesses), with no setup or monthly fees. You can test in the sandbox right away; verify your business to go live.
 
 ## Requirements
 
