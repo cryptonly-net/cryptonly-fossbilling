@@ -32,7 +32,7 @@ You don't set a webhook URL in the Cryptonly dashboard. The plugin sends it with
 
 Cryptonly payments arrive as account credit, and the invoice is paid from that credit.
 
-- **Paid or overpaid:** the amount still due is credited and the invoice is paid. An overpayment is not kept as extra credit.
+- **Paid or overpaid:** the amount the customer was asked to pay is credited, and the invoice is paid from credit. If the client's credit grew meanwhile, the rest stays as credit. Crypto sent beyond the amount asked is not kept as extra credit. If the invoice grew after checkout, the payment is credited and the invoice waits for the rest.
 - **Partially paid:** the fiat value received (share of crypto received × invoice amount, rounded down to the cent) is credited and the invoice stays unpaid. The next checkout charges only what is left, under a new order ID (`FOSS-12`, then `FOSS-12-2`).
 - **Expired, cancelled, failed, created or processing:** nothing is credited. A `paid` webhook that arrives later still counts.
 - **Suspended:** nothing is credited.

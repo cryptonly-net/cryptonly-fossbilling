@@ -59,11 +59,7 @@ class Checkout
         }
 
         $dueDates = isset($input['dueDates']) && is_array($input['dueDates']) ? $input['dueDates'] : array();
-        $expiry = Expiry::fromEarliestDueDate($dueDates);
-
-        if (!$expiry['ok']) {
-            return self::error('past_due');
-        }
+        $expiresInMinutes = Expiry::fromEarliestDueDate($dueDates);
 
         $fetch = function ($orderId) use ($client) {
             return $client->getInvoice($orderId);
@@ -73,7 +69,8 @@ class Checkout
             function ($attempt) use ($invoiceIds, $prefix, $defaultPrefix) {
                 return OrderId::forInvoices($invoiceIds, $attempt, $prefix, $defaultPrefix);
             },
-            $fetch
+            $fetch,
+            round($amount, 2)
         );
 
         if ($checkout['action'] === 'redirect') {
@@ -98,14 +95,15 @@ class Checkout
         }
 
         $orderId = isset($checkout['orderId']) ? (string) $checkout['orderId'] : '';
-        $created = $client->createInvoice(self::payload($input, $orderId, $callbackUrl, $customPayload, $expiry));
+        $created = $client->createInvoice(self::payload($input, $orderId, $callbackUrl, $customPayload, $expiresInMinutes));
 
         if (!$created['ok'] && isset($created['status']) && (int) $created['status'] === 409) {
             $again = CheckoutResolver::resolve(
                 function ($attempt) use ($invoiceIds, $prefix, $defaultPrefix) {
                     return OrderId::forInvoices($invoiceIds, $attempt, $prefix, $defaultPrefix);
                 },
-                $fetch
+                $fetch,
+                round($amount, 2)
             );
 
             if ($again['action'] === 'redirect') {
@@ -131,7 +129,7 @@ class Checkout
 
             if ($again['action'] === 'create' && !empty($again['orderId']) && $again['orderId'] !== $orderId) {
                 $created = $client->createInvoice(
-                    self::payload($input, (string) $again['orderId'], $callbackUrl, $customPayload, $expiry)
+                    self::payload($input, (string) $again['orderId'], $callbackUrl, $customPayload, $expiresInMinutes)
                 );
             }
         }
@@ -159,10 +157,10 @@ class Checkout
      * @param string $orderId
      * @param string $callbackUrl
      * @param string $customPayload
-     * @param array  $expiry
+     * @param int|null $expiresInMinutes
      * @return array
      */
-    private static function payload(array $input, $orderId, $callbackUrl, $customPayload, array $expiry)
+    private static function payload(array $input, $orderId, $callbackUrl, $customPayload, $expiresInMinutes)
     {
         $labels = array();
 
@@ -195,8 +193,8 @@ class Checkout
             $payload['failedUrl'] = $returnUrl;
         }
 
-        if (isset($expiry['minutes']) && $expiry['minutes'] !== null) {
-            $payload['expiresInMinutes'] = (int) $expiry['minutes'];
+        if ($expiresInMinutes !== null) {
+            $payload['expiresInMinutes'] = $expiresInMinutes;
         }
 
         return $payload;

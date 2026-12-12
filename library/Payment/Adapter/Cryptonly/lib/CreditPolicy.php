@@ -42,11 +42,11 @@ class CreditPolicy
             );
         }
 
-        $reason = isset($decision['reason']) ? (string) $decision['reason'] : '';
-
         return array(
             'credit' => $credit,
-            'pay_invoice' => $reason !== 'partially_paid',
+            // Short of what is due (a partial, or the invoice grew after checkout):
+            // credit only, and the invoice waits for the rest.
+            'pay_invoice' => !empty($decision['settles']),
         );
     }
 }

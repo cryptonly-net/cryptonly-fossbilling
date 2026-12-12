@@ -126,28 +126,88 @@ class WebhookVerifier
     }
 
     /**
-     * Fiat value of a partial payment: the share of crypto received times the invoice amount,
-     * at the rate locked on the invoice, rounded down to the cent and never above the amount.
+     * Fiat currencies the API prices in whole units (fiat_currency.decimal_places = 0).
+     */
+    const ZERO_DECIMAL_FIATS = array('ISK', 'JPY', 'KRW', 'UGX', 'VND');
+
+    /**
+     * @param string $fiatCurrencyCode
+     * @return int
+     */
+    public static function fiatDecimalPlaces($fiatCurrencyCode)
+    {
+        return in_array(strtoupper((string) $fiatCurrencyCode), self::ZERO_DECIMAL_FIATS, true) ? 0 : 2;
+    }
+
+    /**
+     * Invoice-fiat value of the crypto received, at the rate locked on the invoice,
+     * rounded down to the currency's minor unit. May exceed the invoice amount.
      *
-     * settlement.amountPaid is in crypto units (cryptoCurrencyCode), so it is not used here.
+     * cryptoAmountExpected includes the deposit network fee the payer covers. That
+     * fee is withheld whatever was sent, so it comes off both sides:
+     * (received - fee) / (expected - fee) * amount. A payer-paid processing fee is
+     * a share of the amount, so the ratio already accounts for it. The fee is read
+     * from the settlement breakdown (amountPaid - netAmount - commissionAmount, all
+     * in crypto units).
+     *
+     * @param array $invoice
+     * @return float|null Null when the invoice carries no usable amounts.
+     */
+    public static function receivedFiatValue(array $invoice)
+    {
+        $expected = self::number($invoice, 'cryptoAmountExpected');
+        $received = self::number($invoice, 'cryptoAmountReceived');
+        $amount = self::number($invoice, 'amount');
+        $settlement = isset($invoice['settlement']) && is_array($invoice['settlement']) ? $invoice['settlement'] : array();
+        $paid = self::number($settlement, 'amountPaid');
+        $net = self::number($settlement, 'netAmount');
+        $commission = self::number($settlement, 'commissionAmount');
+
+        if ($expected === null || $received === null || $amount === null || $paid === null || $net === null || $commission === null) {
+            return null;
+        }
+
+        $fee = max(0.0, round($paid - $net - $commission, 12));
+
+        if ($amount <= 0 || $expected - $fee <= 0) {
+            return null;
+        }
+
+        if ($received <= $fee) {
+            return 0.0;
+        }
+
+        $scale = pow(10, self::fiatDecimalPlaces(isset($invoice['fiatCurrencyCode']) ? $invoice['fiatCurrencyCode'] : ''));
+
+        // round() first so 0.29 * 100 = 28.999... does not floor to 28.
+        return floor(round(($received - $fee) / ($expected - $fee) * $amount * $scale, 6)) / $scale;
+    }
+
+    /**
+     * Fiat value of a partial payment (see receivedFiatValue), never above the invoice amount.
      *
      * @param array $invoice
      * @return float|null Null when the invoice carries no usable amounts.
      */
     public static function resolvePartialPaymentAmount(array $invoice)
     {
-        $expected = isset($invoice['cryptoAmountExpected']) && is_numeric($invoice['cryptoAmountExpected']) ? (float) $invoice['cryptoAmountExpected'] : 0.0;
-        $received = isset($invoice['cryptoAmountReceived']) && is_numeric($invoice['cryptoAmountReceived']) ? (float) $invoice['cryptoAmountReceived'] : 0.0;
-        $total = isset($invoice['amount']) && is_numeric($invoice['amount']) ? (float) $invoice['amount'] : 0.0;
+        $value = self::receivedFiatValue($invoice);
 
-        if ($expected <= 0 || $received <= 0 || $total <= 0) {
+        if ($value === null) {
             return null;
         }
 
-        // round() first so 0.29 * 100 = 28.999… does not floor to 28.
-        $cents = floor(round($received / $expected * $total * 100, 6));
+        return min((float) $invoice['amount'], $value);
+    }
 
-        return min($total, $cents / 100);
+    /**
+     * @param array  $row
+     * @param string $key
+     * @return float|null
+     */
+    private static function number(array $row, $key)
+    {
+        return isset($row[$key]) && is_numeric($row[$key]) ? (float) $row[$key] : null;
     }
 
     /**

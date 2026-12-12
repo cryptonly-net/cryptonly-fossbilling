@@ -12,7 +12,8 @@ class PaymentDecision
      * @param array $cryptonlyInvoice
      * @param array<int,array{id:int|string,amount:float|int|string,currency?:string}> $openInvoices
      * @param string|null $gatewayCurrency
-     * @return array{action:string,status?:string,amount?:float,currency?:string,invoices?:array,transaction_id?:string,reason:string}
+     * @return array{action:string,status?:string,amount?:float,applied?:float,credit?:float,settles?:bool,currency?:string,invoices?:array,transaction_id?:string,reason:string}
+     *         amount: the payment's value; applied: the part spread over invoices; credit: the rest, for the client's balance; settles: nothing stays due.
      */
     public static function decide(array $cryptonlyInvoice, array $openInvoices, $gatewayCurrency = null)
     {
@@ -47,52 +48,46 @@ class PaymentDecision
             return self::ignore($status !== '' ? $status : 'unknown');
         }
 
-        $due = Settlement::sumAmounts($openInvoices);
-
-        if ($due <= 0) {
-            return self::ignore('already_paid');
-        }
-
+        // The value of the payment, recorded in full. Only what is due is applied to
+        // the invoices; the rest (the balance dropped meanwhile, or the invoices were
+        // already paid) is the client's credit. A full payment counts at the amount
+        // asked: crypto sent beyond it is not credited.
         if ($status === 'partially_paid') {
-            $partial = WebhookVerifier::resolvePartialPaymentAmount($cryptonlyInvoice);
+            $value = WebhookVerifier::resolvePartialPaymentAmount($cryptonlyInvoice);
 
-            if ($partial === null || $partial <= 0) {
+            if ($value === null || $value <= 0) {
                 return self::ignore('partial_amount_unavailable');
             }
+        } else {
+            $value = isset($cryptonlyInvoice['amount']) ? (float) $cryptonlyInvoice['amount'] : 0.0;
 
-            $allocated = Settlement::allocate($partial, $openInvoices);
-
-            if ($allocated['amount'] <= 0) {
-                return self::ignore('partial_amount_unavailable');
+            if ($value <= 0) {
+                return self::ignore('settlement_shortfall');
             }
-
-            return array(
-                'action' => 'approved',
-                'status' => 'approved',
-                'amount' => $allocated['amount'],
-                'currency' => $currency,
-                'invoices' => $allocated['invoices'],
-                'transaction_id' => WebhookVerifier::buildTransactionId($cryptonlyInvoice, $status),
-                'reason' => 'partially_paid',
-            );
         }
 
-        $cryptonlyAmount = isset($cryptonlyInvoice['amount']) ? (float) $cryptonlyInvoice['amount'] : 0.0;
+        $value = round($value, 2);
+        $due = Settlement::sumAmounts($openInvoices);
+        $allocated = Settlement::allocate(min($value, $due), $openInvoices);
+        $reason = $status;
 
-        if (!Settlement::invoiceAmountCoversBalanceDue($due, $cryptonlyAmount)) {
-            return self::ignore('settlement_shortfall');
+        // The billing invoices grew after checkout (a late fee, say): the payment
+        // is recorded and the rest stays due, as the panels' own gateways do.
+        if ($status !== 'partially_paid' && !Settlement::invoiceAmountCoversBalanceDue($due, $value)) {
+            $reason = 'paid_short';
         }
-
-        $allocated = Settlement::allocate($due, $openInvoices);
 
         return array(
             'action' => 'approved',
             'status' => 'approved',
-            'amount' => $allocated['amount'],
+            'amount' => $value,
+            'applied' => $allocated['amount'],
+            'credit' => round($value - $allocated['amount'], 2),
+            'settles' => $due - $allocated['amount'] <= 0.0001,
             'currency' => $currency,
             'invoices' => $allocated['invoices'],
             'transaction_id' => WebhookVerifier::buildTransactionId($cryptonlyInvoice, $status),
-            'reason' => $status,
+            'reason' => $reason,
         );
     }
 
